@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Automated Data Cleaning Pipeline</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <nav class="nav-bar">
+          <div class="brand-block">
+            <span class="brand-mark">AI</span>
+            <span>CleanFlow</span>
+          </div>
+          <div class="nav-links">
+            <a href="#pipeline">Pipeline</a>
+            <a href="#features">Features</a>
+            <a href="#results">Results</a>
+          </div>
+        </nav>
+
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <span class="eyebrow">Machine Learning Data Quality Platform</span>
+            <h1>Automated Data Cleaning Pipeline Using Machine Learning</h1>
+            <p>
+              Detect bad records, repair missing values, normalize formats, and reduce data noise
+              before analytics or AI models ever see your dataset.
+            </p>
+            <div class="cta-row">
+              <a class="primary-btn" href="#results">View Demo</a>
+              <a class="secondary-btn" href="#pipeline">How It Works</a>
+            </div>
+            <ul class="mini-stats">
+              <li><strong>98%</strong><span>Quality Focus</span></li>
+              <li><strong>4x</strong><span>Faster Cleanup</span></li>
+              <li><strong>24/7</strong><span>Automation</span></li>
+            </ul>
+          </div>
+
+          <div class="hero-panel">
+            <div class="signal-card">
+              <div class="card-header">
+                <span class="status-dot"></span>
+                <span>Pipeline Status</span>
+              </div>
+              <div class="signal-graph">
+                <span style="height: 30%"></span>
+                <span style="height: 46%"></span>
+                <span style="height: 52%"></span>
+                <span style="height: 75%"></span>
+                <span style="height: 88%"></span>
+                <span style="height: 100%"></span>
+              </div>
+              <div class="signal-footer">
+                <div>
+                  <small>Quality Index</small>
+                  <strong>{{ summary.quality_score }}%</strong>
+                </div>
+                <div>
+                  <small>Records Cleaned</small>
+                  <strong>{{ summary.after_rows }}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="feature-strip" id="features">
+          <div class="feature-card">
+            <span class="icon">◎</span>
+            <h3>Missing Value Repair</h3>
+            <p>Median and frequent-value imputation preserve data consistency.</p>
+          </div>
+          <div class="feature-card">
+            <span class="icon">✦</span>
+            <h3>Duplicate Reduction</h3>
+            <p>Removes repeated records and keeps the cleanest output set.</p>
+          </div>
+          <div class="feature-card">
+            <span class="icon">⬢</span>
+            <h3>Outlier Control</h3>
+            <p>Flags unrealistic values using IQR-based statistical checks.</p>
+          </div>
+          <div class="feature-card">
+            <span class="icon">◌</span>
+            <h3>Format Normalization</h3>
+            <p>Standardizes text, email, and categorical data patterns.</p>
+          </div>
+        </section>
+
+        <section class="pipeline-section" id="pipeline">
+          <div class="section-heading">
+            <span class="eyebrow">Workflow</span>
+            <h2>How the cleaning pipeline works</h2>
+          </div>
+
+          <div class="timeline-grid">
+            <article class="step-card">
+              <div class="step-number">01</div>
+              <h3>Profile Data</h3>
+              <p>Inspect columns, data types, null percentages, and record quality before any transformation.</p>
+            </article>
+            <article class="step-card">
+              <div class="step-number">02</div>
+              <h3>Validate Rules</h3>
+              <p>Apply field checks for invalid values, malformed strings, duplicates, and value-range anomalies.</p>
+            </article>
+            <article class="step-card">
+              <div class="step-number">03</div>
+              <h3>Clean Features</h3>
+              <p>Use statistical and ML-inspired strategies like median imputation and outlier filtering.</p>
+            </article>
+            <article class="step-card">
+              <div class="step-number">04</div>
+              <h3>Report Results</h3>
+              <p>Generate quality metrics, preview tables, and a final dataset ready for models and reporting.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="upload-panel" id="results">
+          <div class="section-heading compact">
+            <span class="eyebrow">Live Demo</span>
+            <h2>Upload a CSV file and clean it instantly</h2>
+          </div>
+
+          <form class="upload-form" action="{{ url_for('process_data') }}" method="post" enctype="multipart/form-data">
+            <label for="file" class="file-dropzone">
+              <input id="file" type="file" name="file" accept=".csv" />
+              <span>Choose a CSV dataset</span>
+            </label>
+            <button type="submit" class="primary-btn full-width">Run Data Cleaning</button>
+          </form>
+
+          {% if error %}
+            <div class="alert-box">{{ error }}</div>
+          {% endif %}
+
+          <div class="stats-grid">
+            <div class="stat-card accent">
+              <span>Rows Before</span>
+              <strong>{{ summary.before_rows }}</strong>
+            </div>
+            <div class="stat-card">
+              <span>Rows After</span>
+              <strong>{{ summary.after_rows }}</strong>
+            </div>
+            <div class="stat-card">
+              <span>Duplicates Removed</span>
+              <strong>{{ summary.duplicates_removed }}</strong>
+            </div>
+            <div class="stat-card">
+              <span>Missing Values</span>
+              <strong>{{ summary.missing_after }}</strong>
+            </div>
+            <div class="stat-card">
+              <span>Outliers Removed</span>
+              <strong>{{ summary.outlier_rows_removed }}</strong>
+            </div>
+            <div class="stat-card">
+              <span>Quality Score</span>
+              <strong>{{ summary.quality_score }}%</strong>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <div class="table-header">
+              <h3>Cleaned Data Preview</h3>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  {% for column in summary.columns %}
+                    <th>{{ column }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in preview %}
+                  <tr>
+                    {% for value in row.values() %}
+                      <td>{{ value }}</td>
+                    {% endfor %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

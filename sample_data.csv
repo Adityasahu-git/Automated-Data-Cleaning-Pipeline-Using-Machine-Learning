@@ -1,0 +1,11 @@
+customer_id,age,income,city,email,score,status
+101,29,45000,New York,alice@example.com,88,Active
+102,,52000,London,bob@example.com,90,Active
+103,34,81000,Paris,,95,Pending
+101,29,45000,New York,alice@example.com,88,Active
+104,51,43000,Tokyo,charlie@example.com,72,Inactive
+105,44,50000,,dana@example.com,83,
+106,38,47000,Chicago,erin@example.com,91,Active
+107,60,120000,Seoul,frank@example.com,99,Active
+108,25,39000,,grace@example.com,70,
+109,33,46000,New York,hank@example.com,87,Active
