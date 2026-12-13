@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template, request
-from sklearn.impute import SimpleImputer
+
+from visualization import build_visualization_data, quality_score
 
 app = Flask(__name__)
 app.config["UPLOAD_FOLDER"] = "uploads"
@@ -29,31 +31,33 @@ def load_sample_data() -> pd.DataFrame:
     )
 
 
-def compute_quality_score(before_rows: int, after_rows: int, missing_before: int, missing_after: int) -> int:
-    if before_rows == 0:
-        return 100
-    duplication_drop = max(0, before_rows - after_rows)
-    quality = 100 - (missing_after * 10) - (duplication_drop * 5)
-    quality = int(max(0, min(100, quality)))
-    return quality
+def compute_quality_score(df: pd.DataFrame) -> int:
+    return quality_score(df)
 
 
 def standardize_columns(df: pd.DataFrame) -> pd.DataFrame:
     standardized = df.copy()
 
     for column in standardized.columns:
-        if standardized[column].dtype == "object":
-            standardized[column] = standardized[column].astype(str).str.strip()
-            standardized[column] = standardized[column].replace({"nan": "", "None": "", "NaN": ""})
+        if pd.api.types.is_object_dtype(standardized[column]) or pd.api.types.is_string_dtype(standardized[column]):
+            standardized[column] = standardized[column].map(
+                lambda value: value.strip() if isinstance(value, str) else value
+            )
 
     if "email" in standardized.columns:
-        standardized["email"] = standardized["email"].astype(str).str.lower().str.replace(r"\s+", "", regex=True)
+        standardized["email"] = standardized["email"].map(
+            lambda value: re.sub(r"\s+", "", value.lower()) if isinstance(value, str) else value
+        )
 
     if "city" in standardized.columns:
-        standardized["city"] = standardized["city"].astype(str).str.title()
+        standardized["city"] = standardized["city"].map(
+            lambda value: value.title() if isinstance(value, str) else value
+        )
 
     if "status" in standardized.columns:
-        standardized["status"] = standardized["status"].astype(str).str.capitalize()
+        standardized["status"] = standardized["status"].map(
+            lambda value: value.capitalize() if isinstance(value, str) else value
+        )
 
     return standardized
 
@@ -67,51 +71,63 @@ def remove_outliers(df: pd.DataFrame) -> pd.DataFrame:
 
     mask = pd.Series(True, index=cleaned.index)
     for column in numeric_cols:
-        q1 = cleaned[column].quantile(0.25)
-        q3 = cleaned[column].quantile(0.75)
+        values = cleaned[column].replace([np.inf, -np.inf], np.nan)
+        finite_values = values.dropna()
+        if finite_values.empty:
+            continue
+        q1 = finite_values.quantile(0.25)
+        q3 = finite_values.quantile(0.75)
         iqr = q3 - q1
         lower_bound = q1 - 1.5 * iqr
         upper_bound = q3 + 1.5 * iqr
-        mask &= cleaned[column].between(lower_bound, upper_bound, inclusive="both")
+        mask &= values.isna() | values.between(lower_bound, upper_bound, inclusive="both")
 
     cleaned = cleaned.loc[mask].reset_index(drop=True)
     return cleaned
 
 
 def clean_dataset(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    original_df = df.copy()
+    original_df = df.copy(deep=True)
     missing_before = int(original_df.isna().sum().sum())
     before_rows = len(original_df)
+    duplicates_before = int(original_df.duplicated().sum())
 
     cleaned = original_df.drop_duplicates().reset_index(drop=True)
+    rows_after_deduplication = len(cleaned)
+    missing_after_deduplication = int(cleaned.isna().sum().sum())
     numeric_columns = cleaned.select_dtypes(include=[np.number]).columns.tolist()
-    object_columns = cleaned.select_dtypes(exclude=[np.number]).columns.tolist()
 
     if numeric_columns:
-        numeric_imputer = SimpleImputer(strategy="median")
-        cleaned[numeric_columns] = numeric_imputer.fit_transform(cleaned[numeric_columns])
+        for column in numeric_columns:
+            cleaned[column] = cleaned[column].replace([np.inf, -np.inf], np.nan)
+            median = cleaned[column].median()
+            if pd.notna(median):
+                cleaned[column] = cleaned[column].fillna(median)
 
-    if object_columns:
-        object_imputer = SimpleImputer(strategy="most_frequent")
-        cleaned[object_columns] = object_imputer.fit_transform(cleaned[object_columns])
+    object_columns = cleaned.select_dtypes(include=["object", "string", "category"]).columns.tolist()
+    for column in object_columns:
+        mode = cleaned[column].mode(dropna=True)
+        if not mode.empty:
+            cleaned[column] = cleaned[column].fillna(mode.iloc[0])
 
+    missing_after_imputation = int(cleaned.isna().sum().sum())
     cleaned = standardize_columns(cleaned)
     cleaned = remove_outliers(cleaned)
     cleaned = cleaned.reset_index(drop=True)
 
     missing_after = int(cleaned.isna().sum().sum())
     after_rows = len(cleaned)
-    duplicates_removed = int(before_rows - len(cleaned))
-    outlier_rows_removed = int(before_rows - len(cleaned))
+    outlier_rows_removed = int(rows_after_deduplication - len(cleaned))
 
     summary = {
         "before_rows": before_rows,
         "after_rows": after_rows,
-        "duplicates_removed": duplicates_removed,
+        "duplicates_removed": duplicates_before,
         "missing_before": missing_before,
         "missing_after": missing_after,
+        "missing_handled": max(0, missing_after_deduplication - missing_after_imputation),
         "outlier_rows_removed": outlier_rows_removed,
-        "quality_score": compute_quality_score(before_rows, after_rows, missing_before, missing_after),
+        "quality_score": compute_quality_score(cleaned),
         "columns": list(cleaned.columns),
         "cleaned_preview": cleaned.head(10).to_dict(orient="records"),
     }
@@ -122,8 +138,18 @@ def clean_dataset(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
 @app.route("/")
 def index():
     sample_df = load_sample_data()
-    _, summary = clean_dataset(sample_df)
-    return render_template("index.html", summary=summary, preview=summary["cleaned_preview"])
+    cleaned_df, summary = clean_dataset(sample_df)
+    return render_template(
+        "index.html",
+        summary=summary,
+        preview=summary["cleaned_preview"],
+        visualization=build_visualization_data(
+            sample_df,
+            cleaned_df,
+            summary["missing_handled"],
+            summary["outlier_rows_removed"],
+        ),
+    )
 
 
 @app.route("/process", methods=["POST"])
@@ -133,15 +159,32 @@ def process_data():
     if uploaded_file and uploaded_file.filename:
         try:
             data = pd.read_csv(uploaded_file)
-        except Exception:
-            sample_df = load_sample_data()
-            _, summary = clean_dataset(sample_df)
-            return render_template("index.html", summary=summary, preview=summary["cleaned_preview"], error="Upload failed. Please add a valid CSV file.")
+        except (pd.errors.ParserError, UnicodeDecodeError, ValueError):
+            empty_df = pd.DataFrame()
+            _, summary = clean_dataset(empty_df)
+            return render_template(
+                "index.html",
+                summary=summary,
+                preview=[],
+                visualization=None,
+                error="Upload failed. Please add a valid CSV file.",
+            ), 400
     else:
         data = load_sample_data()
 
-    cleaned_df, summary = clean_dataset(data)
-    return render_template("index.html", summary=summary, preview=summary["cleaned_preview"], cleaned_df=cleaned_df)
+    original_df = data.copy(deep=True)
+    cleaned_df, summary = clean_dataset(original_df)
+    return render_template(
+        "index.html",
+        summary=summary,
+        preview=summary["cleaned_preview"],
+        visualization=build_visualization_data(
+            original_df,
+            cleaned_df,
+            summary["missing_handled"],
+            summary["outlier_rows_removed"],
+        ),
+    )
 
 
 if __name__ == "__main__":

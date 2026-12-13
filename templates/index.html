@@ -8,6 +8,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -26,7 +28,7 @@
 
         <div class="hero-grid">
           <div class="hero-copy">
-            <span class="eyebrow">Machine Learning Data Quality Platform</span>
+            <span class="eyebrow">Automated Data Quality Platform</span>
             <h1>Automated Data Cleaning Pipeline Using Machine Learning</h1>
             <p>
               Detect bad records, repair missing values, normalize formats, and reduce data noise
@@ -37,9 +39,9 @@
               <a class="secondary-btn" href="#pipeline">How It Works</a>
             </div>
             <ul class="mini-stats">
-              <li><strong>98%</strong><span>Quality Focus</span></li>
-              <li><strong>4x</strong><span>Faster Cleanup</span></li>
-              <li><strong>24/7</strong><span>Automation</span></li>
+              <li><strong>8</strong><span>Data comparison views</span></li>
+              <li><strong>2</strong><span>Dataset states compared</span></li>
+              <li><strong>0</strong><span>Trained models used</span></li>
             </ul>
           </div>
 
@@ -87,7 +89,7 @@
           <div class="feature-card">
             <span class="icon">⬢</span>
             <h3>Outlier Control</h3>
-            <p>Flags unrealistic values using IQR-based statistical checks.</p>
+            <p>Filters rows outside numeric IQR bounds; unusual values are not necessarily errors.</p>
           </div>
           <div class="feature-card">
             <span class="icon">◌</span>
@@ -110,13 +112,13 @@
             </article>
             <article class="step-card">
               <div class="step-number">02</div>
-              <h3>Validate Rules</h3>
-              <p>Apply field checks for invalid values, malformed strings, duplicates, and value-range anomalies.</p>
+              <h3>Remove Duplicates</h3>
+              <p>Drop exact duplicate rows while keeping an independent copy of the uploaded data.</p>
             </article>
             <article class="step-card">
               <div class="step-number">03</div>
-              <h3>Clean Features</h3>
-              <p>Use statistical and ML-inspired strategies like median imputation and outlier filtering.</p>
+              <h3>Apply Statistical Cleaning</h3>
+              <p>Impute with median/mode, normalize selected text fields, and filter numeric IQR outliers.</p>
             </article>
             <article class="step-card">
               <div class="step-number">04</div>
@@ -158,7 +160,7 @@
               <strong>{{ summary.duplicates_removed }}</strong>
             </div>
             <div class="stat-card">
-              <span>Missing Values</span>
+              <span>Missing Values After</span>
               <strong>{{ summary.missing_after }}</strong>
             </div>
             <div class="stat-card">
@@ -166,10 +168,103 @@
               <strong>{{ summary.outlier_rows_removed }}</strong>
             </div>
             <div class="stat-card">
-              <span>Quality Score</span>
+              <span>Data Quality Score</span>
               <strong>{{ summary.quality_score }}%</strong>
             </div>
           </div>
+
+          {% if visualization %}
+            <section class="visualization-section" id="visualizations">
+              <div class="section-heading compact">
+                <span class="eyebrow">Before &amp; After</span>
+                <h2>Dataset comparison dashboard</h2>
+                <p class="section-description">Every comparison below is calculated from this upload and its cleaning result. Row-count changes may come from duplicate removal or IQR-based outlier filtering.</p>
+              </div>
+
+              <div class="comparison-cards">
+                <article class="stat-card accent"><span>Missing Values Handled</span><strong>{{ visualization.missing.handled }}</strong></article>
+                <article class="stat-card"><span>Net Missing Reduction</span><strong>{{ visualization.missing.reduction_pct }}%</strong></article>
+                <article class="stat-card"><span>Exact Duplicate Rows Removed</span><strong>{{ visualization.duplicates.removed }}</strong></article>
+                <article class="stat-card"><span>Duplicate Rows Remaining</span><strong>{{ visualization.duplicates.after }}</strong></article>
+                <article class="stat-card"><span>Quality Score · Original</span><strong>{{ visualization.quality.before }}%</strong></article>
+                <article class="stat-card accent"><span>Quality Score · Cleaned</span><strong>{{ visualization.quality.after }}%</strong></article>
+              </div>
+
+              <div class="chart-grid">
+                <article class="chart-card">
+                  <h3>Missing values by column</h3>
+                  <p>Counts are paired with the missing percentage for each dataset.</p>
+                  <div id="missing-chart" class="chart"></div>
+                </article>
+                <article class="chart-card">
+                  <h3>Duplicate records</h3>
+                  <p>Counts include only rows that exactly duplicate an earlier row.</p>
+                  <div id="duplicate-chart" class="chart"></div>
+                </article>
+              </div>
+
+              <article class="chart-card structure-card">
+                <h3>Dataset structure comparison</h3>
+                <p>Counts by dataset; values may be zero when a type is not present.</p>
+                <div id="structure-chart" class="chart"></div>
+              </article>
+
+              <div class="chart-grid">
+                <article class="chart-card">
+                  <div class="chart-heading-row">
+                    <div><h3>Numerical distribution</h3><p>Shared bin boundaries make before/after counts comparable.</p></div>
+                    <label class="chart-control">Column<select id="numeric-select"></select></label>
+                  </div>
+                  <div id="histogram-chart" class="chart"></div>
+                  <div id="numeric-stats" class="stats-detail"></div>
+                </article>
+                <article class="chart-card">
+                  <div class="chart-heading-row">
+                    <div><h3>Box plot comparison</h3><p>Whiskers use the 1.5×IQR rule; unusual points are not necessarily errors. Up to 1,000 potential outlier markers per dataset are shown.</p></div>
+                    <label class="chart-control">Column<select id="box-select"></select></label>
+                  </div>
+                  <div id="box-chart" class="chart"></div>
+                </article>
+              </div>
+
+              <article class="chart-card">
+                <div class="chart-heading-row">
+                  <div><h3>Correlation heatmaps</h3><p>Each matrix uses the same fixed correlation scale.</p></div>
+                </div>
+                <div class="chart-grid">
+                  <div><h4>Original</h4><div id="correlation-before" class="chart"></div></div>
+                  <div><h4>Cleaned</h4><div id="correlation-after" class="chart"></div></div>
+                </div>
+                <p id="correlation-note" class="chart-note"></p>
+              </article>
+
+              <article class="chart-card">
+                <div class="chart-heading-row">
+                  <div><h3>Numerical relationship (scatter plot)</h3><p id="scatter-note">Hover for values and zoom to inspect; large datasets are sampled for display.</p></div>
+                  <div class="chart-controls">
+                    <label class="chart-control">X axis<select id="scatter-x"></select></label>
+                    <label class="chart-control">Y axis<select id="scatter-y"></select></label>
+                  </div>
+                </div>
+                <div id="scatter-chart" class="chart"></div>
+              </article>
+
+              <article class="chart-card">
+                <div class="chart-heading-row">
+                  <div><h3>Categorical distribution</h3><p id="category-note">Top categories are shown when a column has many unique values.</p></div>
+                  <label class="chart-control">Column<select id="category-select"></select></label>
+                </div>
+                <div id="category-chart" class="chart"></div>
+              </article>
+
+              <article class="chart-card">
+                <h3>Final comparison summary</h3>
+                <p id="final-summary" class="section-description"></p>
+              </article>
+              <p class="chart-note">Cleaning methods in this project are statistical rules (median/mode imputation, text normalization, duplicate removal, and IQR outlier filtering); no trained ML model is used to produce these charts.</p>
+              <script id="visualization-data" type="application/json">{{ visualization|tojson }}</script>
+            </section>
+          {% endif %}
 
           <div class="table-wrap">
             <div class="table-header">
